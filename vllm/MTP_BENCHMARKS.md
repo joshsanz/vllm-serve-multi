@@ -844,6 +844,50 @@ Prompt token counts differ slightly between vLLM and llama.cpp tokenizers on the
 - vLLM on the original ModelOpt weights is ~44% faster than GGUF Q4_K_XL; vLLM mean accept length ~3.0-3.4 of 8 (per-position 0.70-0.75, 0.47-0.51, 0.29-0.38) from the last three metric windows only.
 - Not like-for-like: different engines, quant formats, draft depth (7 vs 2) and drafter precision. Quality not compared.
 
+## Concurrency-1 benchmark: Qwen4-35B-A3B FP8 + MTP on vLLM
+
+`vllm/qwen4-35b-a3b/` (`vllm/vllm-openai:qwen4` image, `Qwen/Qwen4-35B-A3B-FP8`, MTP with 3
+speculative tokens, fp8 KV cache, gpu-memory-utilization 0.75). Same 6-file suite via
+`bench/bench_openai_client_timed.py`; raw output in `bench/results/qwen4-35b-a3b-fp8-mtp.log`.
+
+| File | Prompt tok | TTFT s | Decode tok/s |
+|---|---|---|---|
+| server-http.cpp | 11,171 | 3.65 | 37.85 |
+| llama-chat.cpp | 12,009 | 3.83 | 38.87 |
+| llama-memory-recurrent.cpp | 13,540 | 4.42 | 34.69 |
+| server-common.cpp | 23,911 | 7.58 | 38.64 |
+| server-task.cpp | 14,461 | 4.51 | 36.36 |
+| llama-quant.cpp | 49,801 | 15.81 | 38.79 |
+| **Mean** | | | **37.53** |
+| Median | | | 38.24 |
+
+- Prefill is ~3,100 tok/s (prompt tokens / TTFT), flat from 11k to 50k tokens.
+- MTP acceptance over the run (server metrics delta): 41.7% of drafted tokens; per position
+  72% / 39% / 14%. Other draft lengths were not tried.
+- All six requests hit the 1500-token cap, so this measures early decode only. Single run.
+- Prompt sizes differ from older sections because the llama.cpp source files have changed
+  (llama-quant.cpp especially), so cross-section comparisons are approximate.
+
+## Inkling-2-Mini + DSpark: newer pinned nightly (f8d3513)
+
+Same stack and 6-file suite as the Inkling-2-Mini comparison above, with the image moved from
+nightly commit `f2f9edc` (0.34.0rc1.dev1235) to `f8d3513` (0.35.0rc1.dev290). Raw output in
+`bench/results/inkling-2-mini-vllm-dspark-f8d3513.log`.
+
+| File | TTFT s (f2f9edc -> f8d3513) | Decode tok/s (f2f9edc -> f8d3513) |
+|---|---|---|
+| server-http.cpp | 8.32 -> 5.53 | 58.62 -> 56.73 |
+| llama-chat.cpp | 8.86 -> 7.57 | 54.58 -> 52.75 |
+| llama-memory-recurrent.cpp | 8.26 -> 8.33 | 52.27 -> 50.49 |
+| server-common.cpp | 11.52 -> 11.63 | 56.42 -> 54.53 |
+| server-task.cpp | 9.96 -> 9.86 | 59.04 -> 57.08 |
+| llama-quant.cpp | 26.15 -> 26.47 | 46.25 -> 44.85 |
+| **Mean decode** | | **54.53 -> 52.74** |
+
+- Decode is ~3% lower on every file. One run per build; cause not investigated.
+- TTFT is lower on the first two requests and unchanged after.
+- DSpark on f8d3513: 34% of drafted tokens accepted, mean accept length ~3.4 of 8.
+
 ## Summary / recommendations
 
 - **muse-glimmer-30b**: DFlash2 BF16 (n_max=15) and the bundled dflash-kquant

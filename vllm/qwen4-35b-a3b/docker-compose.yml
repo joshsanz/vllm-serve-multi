@@ -1,0 +1,76 @@
+# Standalone compose stack for Qwen/Qwen4-35B-A3B (official FP8 checkpoint) with
+# MTP speculative decoding. Own directory => own compose project/network namespace.
+#
+# Follows the vLLM recipe's DGX Spark profile:
+#   https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=dgx_spark_gb10
+# Needs the model-specific `vllm/vllm-openai:qwen4` image.
+#
+# FP8 rather than BF16: ~39.7 GB of weights plus a ~20.5 GB n-gram embedding
+# table that vLLM places in host memory. On GB10 host and GPU share one
+# unified pool, so the table is not free: the total is ~60 GB. BF16 needs ~72.7 GB + ~41 GB.
+# NVFP4 KV cache is not supported on GB10, hence --kv-cache-dtype fp8.
+#
+# Only one stack at a time: binds :8000.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-gpu: &default-gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  qwen4-35b-a3b:
+    image: vllm/vllm-openai:qwen4
+    container_name: qwen4-35b-a3b
+    restart: unless-stopped
+    logging: *default-logging
+    <<: *default-gpu
+    ipc: host
+    ports:
+      - "8000:8000"
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+      - ~/ext/cache/vllm:/root/.cache/vllm
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      VLLM_USE_RUST_FRONTEND: "1"
+      # Recipe's DGX Spark known issue: engine start can exceed the 600s default.
+      VLLM_ENGINE_READY_TIMEOUT_S: "1800"
+    command:
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --model
+      - Qwen/Qwen4-35B-A3B-FP8
+      - --served-model-name
+      - Qwen4-35B-A3B
+      - --trust-remote-code
+      - --tensor-parallel-size
+      - "1"
+      - --max-model-len
+      - auto
+      - --gpu-memory-utilization
+      - "0.75"
+      - --enable-prefix-caching
+      - --disable-flashinfer-autotune
+      - --kv-cache-dtype
+      - fp8
+      - --attention-config.indexer_kv_dtype
+      - fp8
+      - --enable-auto-tool-choice
+      - --tool-call-parser
+      - qwen4
+      - --reasoning-parser
+      - qwen4
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'

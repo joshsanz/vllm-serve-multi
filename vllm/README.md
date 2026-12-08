@@ -47,9 +47,10 @@ GPU memory to spare for two at once.
 | `ornith/` | `deepreinforce-ai/Ornith-1.0-35B-FP8` | model overridable via `MODEL` env var |
 | `laguna-s-21/` | `poolside/Laguna-S-2.1-NVFP4` | dflash speculative decoding |
 | `qwen38-27b/` | `Qwen/Qwen3.8-27B-FP8` | dense hybrid attention (Gated DeltaNet + full attention); vLLM auto-manages the hybrid KV cache, no extra flags needed |
+| `qwen4-35b-a3b/` | `Qwen/Qwen4-35B-A3B-FP8` | MTP speculative decoding, fp8 KV cache, `qwen4` tool + reasoning parsers, vLLM recipe's DGX Spark profile; needs the `vllm/vllm-openai:qwen4` image |
 | `kat-coder-v25-dev-awq/` | `cyankiwi/KAT-Coder-V2.5-Dev-AWQ-INT4` | fine-tune of Qwen3.6-35B-A3B, INT4 compressed-tensors quant, no speculative decoding |
 | `nemotron-35-lightning-dspark/` | `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4` | hybrid Mamba-2+MoE+Attention, DSpark speculative decoding, NVIDIA's DGX Spark recipe |
-| `inkling-2-mini-dspark/` | `thinkingmachines/Inkling-2-Mini` | looped 26B MoE (3.5B active), DSpark speculator bundled in the checkpoint, 262144 ctx, `inkling` reasoning parser; needs the `vllm/vllm-openai:nightly` image (0.35.0+) |
+| `inkling-2-mini-dspark/` | `thinkingmachines/Inkling-2-Mini` | looped 26B MoE (3.5B active), DSpark speculator bundled in the checkpoint, 262144 ctx, `inkling` reasoning parser; needs a nightly image (0.35.0+), pinned to a commit in the compose file |
 | `systemone/` | `vllm-sr/d3-flash` + `LiquidAI/LFM2.5-24B-A2B` (BF16) | two containers: d3-flash decision model (9B multimodal, text/image/video in; choice/yes-no/score answers, not chat; runtime places it at ~19.2 GiB) in a `vllm-srun` process on :8001 via `POST /v1/decisions` (locally built image, upstream has no arm64+CUDA one); LFM2.5 hybrid conv/attention MoE as a regular chat LLM on :8000 (`--max-num-seqs 4`, 131072 ctx (native max), util 0.44 for ~320k KV tokens = two full sessions, `qwen3` reasoning + `lfm2` tool parsers; FP8 variant is the fallback if memory gets tight); vLLM v0.34.0; see compose header for the page-cache gotcha. The LFM chat pairing is superseded by `../sglang/clover/` (Clover + d3-flash on the same ports). Not meant to run both containers next to another chat stack: `docker compose up -d systemone` alone (d3-flash only, :8001) pairs with `../unsloth/qwen38-flash-next.sh` (UD-IQ2_XS GGUF, chat on :8000), as a tool-use reviewer; the placement check needs the page cache dropped repeatedly while it loads |
 
 To iterate on settings, edit the `command:` list and re-run `up -d` —
@@ -87,6 +88,7 @@ gemma4/docker-compose.yml              standalone gemma4 stack
 ornith/docker-compose.yml              standalone Ornith-1.0 stack
 laguna-s-21/docker-compose.yml         standalone Laguna-S-2.1 stack
 qwen38-27b/docker-compose.yml          standalone Qwen3.8-27B stack (fp8, hybrid attention)
+qwen4-35b-a3b/docker-compose.yml       standalone Qwen4-35B-A3B stack (fp8, MTP, qwen4 image)
 kat-coder-v25-dev-awq/docker-compose.yml  standalone KAT-Coder-V2.5-Dev-AWQ-INT4 stack
 nemotron-35-lightning-dspark/docker-compose.yml  standalone Nemotron-3.5-Lightning stack (DSpark speculative decoding)
 inkling-2-mini-dspark/docker-compose.yml  standalone Inkling-2-Mini stack (DSpark speculative decoding, nightly image)

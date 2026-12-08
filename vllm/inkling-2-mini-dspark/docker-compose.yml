@@ -9,7 +9,7 @@
 #                            "draft_sample_method":"probabilistic"}'
 # No separate draft repo: the DSpark module ships with the checkpoint
 # (mtp_config / mtp.safetensors), so the speculative config has no "model".
-# Needs vLLM >= 0.35.0 (not released yet): `nightly` image, per the vLLM recipe.
+# Needs vLLM >= 0.35.0 (not released yet): nightly image pinned to a commit, per the vLLM recipe.
 #
 # GGUF comparison numbers (recipe since dropped): ../MTP_BENCHMARKS.md.
 # Only one stack at a time: both bind :8000.
@@ -31,7 +31,7 @@ x-gpu: &default-gpu
 
 services:
   inkling-2-mini-dspark:
-    image: vllm/vllm-openai:nightly
+    image: vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05
     container_name: inkling-2-mini-dspark
     restart: unless-stopped
     logging: *default-logging
