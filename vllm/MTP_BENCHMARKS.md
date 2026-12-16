@@ -868,6 +868,61 @@ speculative tokens, fp8 KV cache, gpu-memory-utilization 0.75). Same 6-file suit
 - Prompt sizes differ from older sections because the llama.cpp source files have changed
   (llama-quant.cpp especially), so cross-section comparisons are approximate.
 
+## Concurrency-1 benchmark: Qwen4-35B-A3B UD-Q4_K_XL + MTP on unsloth (llama.cpp)
+
+`unsloth/qwen4-35b-a3b.sh` (`unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL`, 36.2 GB, bundled MTP head with
+`--spec-type draft-mtp`, n_max 2, f16 KV cache, 262144 context, `--parallel 4`, text-only). Same 6-file
+suite via `bench/bench_llamacpp_timings.py`; raw output in
+`bench/results/qwen4-35b-a3b-ud-q4_k_xl-mtp2.log`.
+
+| File | Prompt tok | Prefill tok/s | Output tok | Decode tok/s | Accept |
+|---|---|---|---|---|---|
+| server-http.cpp | 11,319 | 1,780.9 | 1,500 | 91.72 | 61.9% |
+| llama-chat.cpp | 11,960 | 1,933.2 | 750 | 89.28 | 59.2% |
+| llama-memory-recurrent.cpp | 15,487 | 1,908.9 | 1,500 | 92.33 | 63.6% |
+| server-common.cpp | 27,821 | 1,894.8 | 1,500 | 88.76 | 60.3% |
+| server-task.cpp | 14,639 | 1,921.6 | 1,500 | 89.47 | 58.9% |
+| llama-quant.cpp | 51,184 | 1,847.6 | 1,500 | 93.89 | 66.6% |
+| **Mean** | | | | **90.91** | |
+| Median | | | | 90.59 | |
+
+vs the vLLM FP8 + MTP section above:
+
+| | vLLM FP8, MTP 3 | unsloth UD-Q4_K_XL, MTP 2 |
+|---|---|---|
+| Mean decode | 37.53 tok/s | 90.91 tok/s (~2.4x) |
+| Prefill | ~3,100 tok/s | ~1,850-1,930 tok/s (vLLM ~1.6x faster) |
+| MTP acceptance | 41.7% of drafted tokens | 58.9-66.6% |
+| Weights | ~39.7 GB + ~20.5 GB host-side engram (~60 GB) | 36.2 GB |
+
+- Single-stream decode on this box is memory-bandwidth-bound, so the smaller Q4 weights plus a
+  3B-active MoE with a working MTP head win decode by a wide margin; vLLM wins prefill, so
+  prompt-heavy requests (e.g. the 51k-token file: 43.7 s wall here) may finish sooner there.
+- Not like-for-like: different engines, quant formats (FP8 vs Q4_K_XL), KV dtype, MTP depth (3 vs 2)
+  and tokenizer prompt counts (11,171 vs 11,319 on the first file). Acceptance is counted
+  differently (llama.cpp accepted drafts vs vLLM per-position). Quality not compared; Unsloth's
+  page puts UD-Q4_K_XL at 95.0% vs 95.3% BF16.
+- llama-chat.cpp stopped naturally at 750 tokens; the other five hit the 1500-token cap. Single run.
+- Not tried: the Q8_0 engram (`--engram`).
+
+### Follow-up: MTP depth 3 and UD-Q8_K_XL (same suite, single runs)
+
+Raw output in `bench/results/qwen4-35b-a3b-ud-q4_k_xl-mtp3.log` and
+`bench/results/qwen4-35b-a3b-ud-q8_k_xl-mtp3.log`.
+
+| Config | Mean decode tok/s | Median | Prefill tok/s | Accept |
+|---|---|---|---|---|
+| UD-Q4_K_XL, MTP 2 | 90.91 | 90.59 | ~1,850-1,930 | 58.9-66.6% |
+| UD-Q4_K_XL, MTP 3 | 93.00 | 92.98 | ~1,810-1,940 | 47.7-56.4% |
+| UD-Q8_K_XL, MTP 3 | 61.96 | 62.24 | ~1,440-1,520 | 45.4-58.5% |
+
+- Depth 3 vs 2 on Q4_K_XL: +2.3% mean decode, higher on 4 of 6 files, lower acceptance. Within
+  run-to-run noise (outputs differ between runs, e.g. llama-chat.cpp wrote 750 vs 1,056 tokens), so
+  depth 2 (Unsloth's default) is kept.
+- Q8_K_XL (62.3 GB) decodes ~33% slower than Q4_K_XL at the same depth, and prefill is ~20% slower,
+  for a 0.2-point accuracy edge per Unsloth's page (94.8% vs 95.0%, both ~BF16 95.3%). Same
+  bandwidth-bound pattern as Muse-Glimmer. Not worth it for this box.
+
 ## Inkling-2-Mini + DSpark: newer pinned nightly (f8d3513)
 
 Same stack and 6-file suite as the Inkling-2-Mini comparison above, with the image moved from
@@ -902,4 +957,5 @@ nightly commit `f2f9edc` (0.34.0rc1.dev1235) to `f8d3513` (0.35.0rc1.dev290). Ra
 - **ripple-65b (NVFP4)**: DFlash2 gives ~2.9x decode (11.4 vs 3.84 tok/s mean); draft length 16 and 32 tie, default 16 — see the 2026-11-10 section above. On bundle 2789217b defaults it drops to 10.0 tok/s at concurrency 1 (2026-11-11 section).
 - **qwen36-27b**: bump `num_speculative_tokens` from 3 → **4** on the nvfp4 profile for a modest (~5%) throughput gain. Avoid the fp8 profile — it's slower and showed unexplained request failures under load at N=4/N=6.
 - **qwen36-35b-a3b**: leave `num_speculative_tokens` at **3** on both profiles — it's already the peak for this model, and prefer the **nvfp4** profile over fp8 (roughly 1.5-1.6x the throughput at matching N).
+- **qwen4-35b-a3b**: on this box prefer the **unsloth `UD-Q4_K_XL`** stack (MTP depth 2) for decode-heavy work: ~91 tok/s vs ~38 for the vLLM FP8 stack (MTP 3), ~2.4x, with a smaller footprint (36 GB vs ~60 GB). vLLM prefills ~1.6x faster (~3,100 vs ~1,900 tok/s), so very long prompts with short outputs can favor it. Depth 3 is a wash (+2%, within noise) and `UD-Q8_K_XL` is ~33% slower for ~0.2 points of accuracy — see the two Qwen4 sections above.
 - General pattern: acceptance rate decays with each added speculative position (compounding error from reusing the same MTP layer autoregressively, as vLLM's own startup warning notes), and past N=3-4 the extra drafting compute costs more than the added accepted tokens return. The 35B-A3B (MoE) model peaks earlier and drops off harder than the 27B dense model, likely because its per-step compute is cheaper, so the relative overhead of wasted draft passes is larger.
