@@ -31,7 +31,7 @@ x-gpu: &default-gpu
 
 services:
   inkling-2-mini-dspark:
-    image: vllm/vllm-openai:nightly-f8d35134050854e7f3fabae9d16a070d98132e05
+    image: vllm/vllm-openai:nightly-44d15cc43dd72c1ef9eca8e37ff08704897eb7b8
     container_name: inkling-2-mini-dspark
     restart: unless-stopped
     logging: *default-logging
