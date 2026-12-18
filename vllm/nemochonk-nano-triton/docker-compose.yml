@@ -1,0 +1,67 @@
+# Standalone compose stack for mistralai/NemoChonk-Nano-95B-A7B-Preview
+# (Mistral 5 Nano, 95B MoE / 6.7B active, MXFP4 routed experts, 3-token MTP).
+# Uses Mistral's vLLM fork overlaid on its upstream base image (see Dockerfile):
+# the "triton" variant, SPARSE_MQA on Triton kernels.
+# --model is the cached snapshot path, not the repo id: the fork's fp8_scales
+# check only reads local checkpoints (repo ids fail with "No safetensors files").
+# Only one stack at a time: both bind :8000.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-gpu: &default-gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  nemochonk-nano-triton:
+    build: .
+    image: nemochonk-nano:triton
+    container_name: nemochonk-nano-triton
+    restart: unless-stopped
+    logging: *default-logging
+    <<: *default-gpu
+    ports:
+      - "8000:8000"
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+      - ~/ext/cache/vllm:/root/.cache/vllm
+    environment:
+      HF_TOKEN: ${HF_TOKEN}
+    command:
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8000"
+      - --model
+      - /root/.cache/huggingface/hub/models--mistralai--NemoChonk-Nano-95B-A7B-Preview/snapshots/734979ee6f2e51b194a223139ce58b00f7a6dde2
+      - --served-model-name
+      - NemoChonk-Nano
+      - --tokenizer-mode
+      - mistral
+      - --config-format
+      - mistral
+      - --load-format
+      - mistral
+      - --speculative-config
+      - '{"method":"mtp","num_speculative_tokens":3}'
+      - --reasoning-parser
+      - mistral
+      - --tool-call-parser
+      - mistral
+      - --enable-auto-tool-choice
+      - --moe-backend
+      - humming
+      - --enable-prefix-caching
+      - --gpu-memory-utilization
+      - "0.85"
+      - --max-model-len
+      - "262144"
