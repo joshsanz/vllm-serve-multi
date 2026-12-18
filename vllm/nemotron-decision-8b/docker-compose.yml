@@ -1,0 +1,40 @@
+# NVIDIA Nemotron 3.5 Decision 8B (NVFP4): decision model (choice / yes-no / score answers, not chat)
+# served on :8001 via POST /v1/systemone, sized to sit beside a chat stack on :8000
+# (e.g. ../nemochonk-nano-triton at --gpu-memory-utilization 0.72).
+#
+#   docker compose up -d
+#   curl localhost:8001/v1/systemone -H 'content-type: application/json' -d '{"model":"nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4","state":"...","questions":{...}}'
+#
+# Limits: vLLM reserves one token for the readout, so --max-model-len N accepts N-1 input tokens
+# per read, and each read must fit in one scheduling step (keep --max-num-batched-tokens >= it).
+services:
+  nemotron-decision-8b:
+    image: vllm/vllm-openai:nemotron-3.5-decision-8b
+    container_name: nemotron-decision-8b
+    restart: unless-stopped
+    ipc: host
+    ports:
+      - "8001:8000"
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+      - ~/ext/cache/vllm:/root/.cache/vllm
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+      VLLM_NO_USAGE_STATS: "1"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - {driver: nvidia, count: all, capabilities: [gpu]}
+    command:
+      - nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --max-model-len
+      - "32768"
+      - --max-num-batched-tokens
+      - "32768"
+      - --gpu-memory-utilization
+      - "0.10"

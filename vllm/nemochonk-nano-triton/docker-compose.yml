@@ -62,6 +62,6 @@ services:
       - humming
       - --enable-prefix-caching
       - --gpu-memory-utilization
-      - "0.85"
+      - "0.72"
       - --max-model-len
       - "524288"
