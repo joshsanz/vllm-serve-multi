@@ -12,6 +12,7 @@ llama.cpp does, so TTFT and decode tok/s are computed client-side from SSE
 chunk arrival times instead.
 
 Usage: bench_openai_client_timed.py --base-url http://localhost:8000 --model <served-model-name>
+       [--extra-body '{"temperature":1.0,"reasoning_effort":"high"}']
 """
 import argparse
 import json
@@ -45,7 +46,7 @@ def has_token(delta):
     return bool(delta.get("content") or delta.get("reasoning") or delta.get("reasoning_content"))
 
 
-def run_case(base_url, model, path, question):
+def run_case(base_url, model, path, question, extra_body=None):
     with open(path) as f:
         code = f.read()
     prompt = f"Here is a source file (`{path.split('/')[-1]}`):\n\n```cpp\n{code}\n```\n\n{question}"
@@ -56,6 +57,8 @@ def run_case(base_url, model, path, question):
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if extra_body:
+        payload.update(extra_body)
     t0 = time.monotonic()
     t_first_token = None
     t_last_token = None
@@ -93,13 +96,17 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-url", default="http://localhost:8000")
     ap.add_argument("--model", required=True)
+    ap.add_argument("--extra-body", default=None,
+                    help='JSON object merged into every request body, e.g. '
+                         '\'{"temperature":1.0,"min_p":0.005,"reasoning_effort":"high"}\'')
     args = ap.parse_args()
+    extra_body = json.loads(args.extra_body) if args.extra_body else None
 
     results = []
     for i, (path, question) in enumerate(CASES, 1):
         name = path.split("/")[-1]
         print(f"[{i}/{len(CASES)}] {name} ...", file=sys.stderr, flush=True)
-        wall, t0, t_first, t_last, usage, finish_reason = run_case(args.base_url, args.model, path, question)
+        wall, t0, t_first, t_last, usage, finish_reason = run_case(args.base_url, args.model, path, question, extra_body)
         if usage is None:
             print(f"  no usage returned, skipping", file=sys.stderr)
             continue

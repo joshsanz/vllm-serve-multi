@@ -52,7 +52,7 @@ services:
       - --load-format
       - mistral
       - --speculative-config
-      - '{"method":"mtp","num_speculative_tokens":3}'
+      - '{"method":"mtp","num_speculative_tokens":1}'
       - --reasoning-parser
       - mistral
       - --tool-call-parser
@@ -64,4 +64,4 @@ services:
       - --gpu-memory-utilization
       - "0.85"
       - --max-model-len
-      - "262144"
+      - "524288"
